@@ -5,6 +5,8 @@ import {
   createStudentAccount,
   bulkCreateStudents,
   deleteStudent,
+  getClassroomSyncStatus,
+  ClassroomSyncStatus,
 } from '../lib/supabase';
 import {
   getStoredCustomExercises,
@@ -31,6 +33,7 @@ import {
   BookOpen,
   Filter,
   ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 
 interface TeacherPanelProps {
@@ -52,6 +55,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const [courseFilter, setCourseFilter] = useState<'TODOS' | '1DAM' | '1DAW' | '2SMR' | 'TEACHERS'>('TODOS');
   const [selectedStudent, setSelectedStudent] = useState<StudentProgressRow | null>(null);
   const [deletingEmail, setDeletingEmail] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<ClassroomSyncStatus | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Form single user
   const [newName, setNewName] = useState('');
@@ -87,7 +92,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
   const isMatrix = theme === 'matrix';
 
   const loadData = () => {
-    fetchClassroomProgress().then(setStudents);
+    setIsRefreshing(true);
+    fetchClassroomProgress()
+      .then((list) => {
+        setStudents(list);
+        setSyncStatus(getClassroomSyncStatus());
+      })
+      .finally(() => setIsRefreshing(false));
     setCustomExercises(getStoredCustomExercises());
   };
 
@@ -1058,17 +1069,73 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 }`}
               >
                 <div
-                  className={`p-4 border-b flex items-center justify-between ${
+                  className={`p-4 border-b flex flex-wrap items-center justify-between gap-2 ${
                     isLight ? 'bg-slate-100 border-slate-200' : 'bg-gray-900/90 border-gray-800'
                   }`}
                 >
-                  <span className={`text-xs font-bold uppercase font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
-                    Cuentas Registradas en la Plataforma ({students.length})
-                  </span>
-                  <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                    Contraseñas iniciales accesibles por el profesor
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-xs font-bold uppercase font-mono ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                      Cuentas Registradas en la Plataforma ({students.length})
+                    </span>
+                    {syncStatus && (
+                      <span
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold border ${
+                          syncStatus.source === 'supabase'
+                            ? isLight
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                            : isLight
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-amber-950 text-amber-300 border-amber-800'
+                        }`}
+                      >
+                        {syncStatus.source === 'supabase' ? '☁️ Supabase' : '⚠️ Caché local'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
+                      Contraseñas iniciales accesibles por el profesor
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sounds.playKey();
+                        loadData();
+                      }}
+                      disabled={isRefreshing}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition ${
+                        isLight
+                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          : 'bg-gray-800 border-gray-700 text-gray-200 hover:bg-gray-700'
+                      }`}
+                      title="Recargar listado desde Supabase"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+                      <span>Sincronizar</span>
+                    </button>
+                  </div>
                 </div>
+
+                {syncStatus?.source === 'local_fallback' && (
+                  <div
+                    className={`px-4 py-2.5 border-b text-[11px] flex items-start gap-2 ${
+                      isLight
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-amber-950/40 border-amber-800/60 text-amber-200'
+                    }`}
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-500" />
+                    <span>
+                      <strong>Mostrando caché local del navegador:</strong> la tabla{' '}
+                      <code className="font-mono">public.profiles</code> de Supabase devolvió 0 filas
+                      {syncStatus.error ? ` (${syncStatus.error})` : ''}. Ejecuta{' '}
+                      <code className="font-mono">supabase/schema.sql</code> en el SQL Editor de Supabase para
+                      sincronizar los usuarios de <code className="font-mono">Authentication</code> con{' '}
+                      <code className="font-mono">public.profiles</code>.
+                    </span>
+                  </div>
+                )}
 
                 <div
                   className={`divide-y text-xs max-h-64 overflow-y-auto ${

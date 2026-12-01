@@ -1,8 +1,11 @@
 -- =========================================================================
--- ESQUEMA SQL PARA SUPABASE - PLATAFORMA EDUCATIVA COMANDQUEST
+-- ESQUEMA SQL PARA SUPABASE - PLATAFORMA EDUCATIVA COMANDQUEST (100% IDEMPOTENTE)
 -- Org: https://supabase.com/dashboard/org/bkqxrzvldyrnxehnidex
 -- =========================================================================
--- Copia y pega este script completo en el SQL Editor de tu proyecto Supabase.
+-- Copia y pega este script completo en el SQL Editor de tu proyecto Supabase y pulsa RUN.
+-- Es seguro ejecutarlo varias veces: actualiza columnas, políticas RLS, triggers,
+-- funciones RPC y sincroniza retroactivamente todos los usuarios existentes de auth.users
+-- hacia public.profiles.
 
 -- 1. TABLA DE PERFILES (Vinculada a auth.users, con soporte para 1º DAM, 1º DAW y 2º SMR)
 create table if not exists public.profiles (
@@ -21,15 +24,22 @@ create table if not exists public.profiles (
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
--- Si la tabla ya existía, actualizar la restricción de 'course' para incluir '1DAW'
+-- Si la tabla ya existía sin la columna 'course' o con restricción antigua, actualizarla sin errores
 do $$
 begin
-  if not exists (select 1 from information_schema.columns where table_name='profiles' and column_name='course') then
-    alter table public.profiles add column course text not null check (course in ('1DAM', '1DAW', '2SMR')) default '1DAM';
-  else
-    alter table public.profiles drop constraint if exists profiles_course_check;
-    alter table public.profiles add constraint profiles_course_check check (course in ('1DAM', '1DAW', '2SMR'));
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'profiles' and column_name = 'course'
+  ) then
+    alter table public.profiles add column course text not null default '1DAM';
   end if;
+
+  update public.profiles
+  set course = '1DAM'
+  where course is null or course not in ('1DAM', '1DAW', '2SMR');
+
+  alter table public.profiles drop constraint if exists profiles_course_check;
+  alter table public.profiles add constraint profiles_course_check check (course in ('1DAM', '1DAW', '2SMR'));
 end $$;
 
 -- 2. TABLA DE REGISTRO DE ENVÍOS E INTENTOS (Submissions)
@@ -43,31 +53,54 @@ create table if not exists public.submissions (
   created_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
 
--- 3. HABILITAR ROW LEVEL SECURITY (RLS)
+-- 3. FUNCIÓN AUXILIAR SECURITY DEFINER PARA COMPROBAR ROL DOCENTE SIN RECURSIÓN EN RLS
+create or replace function public.is_teacher()
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid() and role = 'teacher'
+  );
+$$;
+
+-- 4. HABILITAR ROW LEVEL SECURITY (RLS) Y POLÍTICAS LIMPIAS (IDEMPOTENTES)
 alter table public.profiles enable row level security;
 alter table public.submissions enable row level security;
 
+-- Limpiar políticas previas en 'profiles' (evita errores "already exists" y recursión infinita)
+drop policy if exists "Los usuarios pueden ver su propio perfil" on public.profiles;
+drop policy if exists "Todos los usuarios autenticados pueden ver la tabla de clasificación" on public.profiles;
+drop policy if exists "Los docentes pueden ver todos los perfiles de alumnos" on public.profiles;
+drop policy if exists "Permitir lectura publica de perfiles para acceso del aula" on public.profiles;
+drop policy if exists "Los usuarios y docentes pueden crear perfiles" on public.profiles;
+drop policy if exists "Los usuarios pueden actualizar su propio perfil" on public.profiles;
+drop policy if exists "Los docentes pueden eliminar perfiles" on public.profiles;
+
 -- Políticas para 'profiles'
-create policy "Los usuarios pueden ver su propio perfil"
+create policy "Permitir lectura publica de perfiles para acceso del aula"
   on public.profiles for select
-  using (auth.uid() = id);
+  using (true);
 
-create policy "Todos los usuarios autenticados pueden ver la tabla de clasificación"
-  on public.profiles for select
-  using (auth.role() = 'authenticated');
-
-create policy "Los docentes pueden ver todos los perfiles de alumnos"
-  on public.profiles for select
-  using (
-    exists (
-      select 1 from public.profiles
-      where id = auth.uid() and role = 'teacher'
-    )
-  );
+create policy "Los usuarios y docentes pueden crear perfiles"
+  on public.profiles for insert
+  with check (auth.uid() = id or public.is_teacher());
 
 create policy "Los usuarios pueden actualizar su propio perfil"
   on public.profiles for update
-  using (auth.uid() = id);
+  using (auth.uid() = id or public.is_teacher());
+
+create policy "Los docentes pueden eliminar perfiles"
+  on public.profiles for delete
+  using (public.is_teacher());
+
+-- Limpiar políticas previas en 'submissions'
+drop policy if exists "Los usuarios pueden insertar sus intentos" on public.submissions;
+drop policy if exists "Los usuarios pueden ver sus propios intentos" on public.submissions;
+drop policy if exists "Los docentes pueden ver los intentos de todos los alumnos" on public.submissions;
 
 -- Políticas para 'submissions'
 create policy "Los usuarios pueden insertar sus intentos"
@@ -80,54 +113,79 @@ create policy "Los usuarios pueden ver sus propios intentos"
 
 create policy "Los docentes pueden ver los intentos de todos los alumnos"
   on public.submissions for select
-  using (
-    exists (
-      select 1 from public.profiles
-      where id = auth.uid() and role = 'teacher'
-    )
-  );
+  using (public.is_teacher());
 
--- 4. TRIGGER PARA CREACIÓN AUTOMÁTICA DE PERFIL CUANDO SE REGISTRA UN USUARIO
+-- 5. TRIGGER PARA CREACIÓN AUTOMÁTICA DE PERFIL CUANDO SE REGISTRA UN USUARIO EN AUTH
 create or replace function public.handle_new_user()
-returns trigger as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
 declare
-  is_teacher boolean;
   user_course text;
   assigned_role text;
+  norm_email text;
 begin
-  is_teacher := coalesce((new.raw_user_meta_data->>'role' = 'teacher'), false);
-  assigned_role := case when is_teacher then 'teacher' else coalesce(new.raw_user_meta_data->>'role', 'student') end;
-  user_course := coalesce(new.raw_user_meta_data->>'course', '1DAM');
+  norm_email := lower(trim(coalesce(new.email, '')));
+
+  if lower(coalesce(new.raw_user_meta_data->>'role', '')) = 'teacher'
+     or norm_email in (
+       'g.asensiosanagusti@edu.gva.es',
+       'v.mascarosalvarez@edu.gva.es',
+       'v.castellomartinez@edu.gva.es',
+       'profesor@comandquest.local'
+     ) then
+    assigned_role := 'teacher';
+  else
+    assigned_role := 'student';
+  end if;
+
+  user_course := upper(coalesce(nullif(trim(new.raw_user_meta_data->>'course'), ''), '1DAM'));
+  if user_course not in ('1DAM', '1DAW', '2SMR') then
+    user_course := '1DAM';
+  end if;
 
   insert into public.profiles (id, email, full_name, role, course, avatar_url)
   values (
     new.id,
-    new.email,
-    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    norm_email,
+    coalesce(
+      nullif(trim(new.raw_user_meta_data->>'full_name'), ''),
+      nullif(trim(new.raw_user_meta_data->>'name'), ''),
+      split_part(norm_email, '@', 1)
+    ),
     assigned_role,
     user_course,
     case when assigned_role = 'teacher' then '🛡️' else '⚡' end
   )
   on conflict (id) do update set
+    email = excluded.email,
+    full_name = coalesce(nullif(public.profiles.full_name, ''), excluded.full_name),
     role = excluded.role,
     course = excluded.course;
+
   return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
--- 5. TRIGGER DE AUTO-CONFIRMACIÓN (Marca confirmados a los usuarios de inmediato sin requerir correo)
+-- 6. TRIGGER DE AUTO-CONFIRMACIÓN (Marca confirmados a los usuarios de inmediato sin requerir correo)
 create or replace function public.auto_confirm_user()
-returns trigger as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public, auth
+as $$
 begin
   new.email_confirmed_at := coalesce(new.email_confirmed_at, now());
   return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
 drop trigger if exists on_auth_user_created_confirm on auth.users;
 create trigger on_auth_user_created_confirm
@@ -139,7 +197,7 @@ update auth.users
 set email_confirmed_at = now()
 where email_confirmed_at is null;
 
--- 6. FUNCIÓN RPC PARA QUE EL PROFESOR CREE ALUMNOS O DOCENTES DIRECTAMENTE DESDE LA WEB
+-- 7. FUNCIÓN RPC PARA QUE EL PROFESOR CREE ALUMNOS O DOCENTES DIRECTAMENTE DESDE LA WEB
 create or replace function public.admin_create_student(
   student_email text,
   student_password text,
@@ -153,17 +211,24 @@ set search_path = public, extensions, auth
 as $$
 declare
   new_user_id uuid;
+  norm_email text;
+  safe_role text;
+  safe_course text;
 begin
-  -- Verificar autorización si hay un usuario autenticado (evita que un alumno invoque la RPC)
-  if auth.uid() is not null and not exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role = 'teacher'
-  ) then
-    return json_build_object('success', false, 'error', 'No autorizado: solo los docentes pueden dar de alta usuarios');
+  -- Verificar autorización del docente autenticado
+  if auth.uid() is null or not public.is_teacher() then
+    return json_build_object('success', false, 'error', 'No autorizado: solo los docentes autenticados pueden dar de alta usuarios');
+  end if;
+
+  norm_email := lower(trim(student_email));
+  safe_role := case when lower(trim(coalesce(user_role, 'student'))) = 'teacher' then 'teacher' else 'student' end;
+  safe_course := upper(trim(coalesce(student_course, '1DAM')));
+  if safe_course not in ('1DAM', '1DAW', '2SMR') then
+    safe_course := '1DAM';
   end if;
 
   -- Comprobar si el usuario ya existe
-  if exists (select 1 from auth.users where email = student_email) then
+  if exists (select 1 from auth.users where lower(email) = norm_email) then
     return json_build_object('success', false, 'error', 'El correo ya está registrado en Supabase');
   end if;
 
@@ -187,11 +252,11 @@ begin
     new_user_id,
     'authenticated',
     'authenticated',
-    student_email,
+    norm_email,
     crypt(student_password, gen_salt('bf')),
     now(),
     '{"provider":"email","providers":["email"]}'::jsonb,
-    jsonb_build_object('full_name', student_name, 'role', user_role, 'course', student_course),
+    jsonb_build_object('full_name', student_name, 'role', safe_role, 'course', safe_course),
     now(),
     now()
   );
@@ -209,13 +274,28 @@ begin
   ) values (
     gen_random_uuid(),
     new_user_id,
-    jsonb_build_object('sub', new_user_id, 'email', student_email),
+    jsonb_build_object('sub', new_user_id, 'email', norm_email),
     'email',
-    student_email,
+    norm_email,
     now(),
     now(),
     now()
   );
+
+  -- Garantizar la fila en public.profiles
+  insert into public.profiles (id, email, full_name, role, course, avatar_url)
+  values (
+    new_user_id,
+    norm_email,
+    student_name,
+    safe_role,
+    safe_course,
+    case when safe_role = 'teacher' then '🛡️' else '⚡' end
+  )
+  on conflict (id) do update set
+    full_name = excluded.full_name,
+    role = excluded.role,
+    course = excluded.course;
 
   return json_build_object('success', true, 'user_id', new_user_id);
 exception when others then
@@ -223,7 +303,10 @@ exception when others then
 end;
 $$;
 
--- 7. FUNCIÓN RPC PARA QUE EL PROFESOR ELIMINE ALUMNOS O DOCENTES DE LA BASE DE DATOS Y AUTH
+revoke execute on function public.admin_create_student(text, text, text, text, text) from anon, public;
+grant execute on function public.admin_create_student(text, text, text, text, text) to authenticated;
+
+-- 8. FUNCIÓN RPC PARA QUE EL PROFESOR ELIMINE ALUMNOS O DOCENTES DE LA BASE DE DATOS Y AUTH
 create or replace function public.admin_delete_student(
   target_email text,
   target_id uuid default null
@@ -232,32 +315,34 @@ language plpgsql
 security definer
 set search_path = public, extensions, auth
 as $$
+declare
+  norm_email text;
 begin
-  -- Verificar autorización del docente si hay un usuario autenticado
-  if auth.uid() is not null and not exists (
-    select 1 from public.profiles
-    where id = auth.uid() and role = 'teacher'
-  ) then
-    return json_build_object('success', false, 'error', 'No autorizado: solo los docentes pueden eliminar usuarios');
+  -- Verificar autorización del docente autenticado
+  if auth.uid() is null or not public.is_teacher() then
+    return json_build_object('success', false, 'error', 'No autorizado: solo los docentes autenticados pueden eliminar usuarios');
   end if;
+
+  norm_email := lower(trim(coalesce(target_email, '')));
 
   -- Borrar intentos y progreso de submissions
   delete from public.submissions
   where user_id in (
-    select id from public.profiles where email = target_email or (target_id is not null and id = target_id)
+    select id from public.profiles
+    where lower(email) = norm_email or (target_id is not null and id = target_id)
   );
 
   -- Borrar de la tabla profiles
   delete from public.profiles
-  where email = target_email or (target_id is not null and id = target_id);
+  where lower(email) = norm_email or (target_id is not null and id = target_id);
 
   -- Borrar de auth.identities
   delete from auth.identities
-  where identity_data->>'email' = target_email or (target_id is not null and user_id = target_id);
+  where lower(identity_data->>'email') = norm_email or (target_id is not null and user_id = target_id);
 
   -- Borrar de auth.users (cascada)
   delete from auth.users
-  where email = target_email or (target_id is not null and id = target_id);
+  where lower(email) = norm_email or (target_id is not null and id = target_id);
 
   return json_build_object('success', true);
 exception when others then
@@ -265,42 +350,81 @@ exception when others then
 end;
 $$;
 
--- 8. POLÍTICAS DE LECTURA Y BORRADO EN PROFILES
--- Permitir que la pantalla de inicio de sesión pueda listar los alumnos registrados:
-drop policy if exists "Permitir lectura publica de perfiles para acceso del aula" on public.profiles;
-create policy "Permitir lectura publica de perfiles para acceso del aula"
-  on public.profiles for select
-  using (true);
-
--- Permitir borrado directo de perfiles por docentes autenticados:
-drop policy if exists "Los docentes pueden eliminar perfiles" on public.profiles;
-create policy "Los docentes pueden eliminar perfiles"
-  on public.profiles for delete
-  using (
-    exists (
-      select 1 from public.profiles
-      where id = auth.uid() and role = 'teacher'
-    )
-  );
+revoke execute on function public.admin_delete_student(text, uuid) from anon, public;
+grant execute on function public.admin_delete_student(text, uuid) to authenticated;
 
 -- 9. TRIGGER DE SEGURIDAD: EVITAR ESCALADA DE PRIVILEGIOS EN PROFILES
 create or replace function public.protect_profile_role()
-returns trigger as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
 begin
   if old.role != new.role then
-    if not exists (
-      select 1 from public.profiles
-      where id = auth.uid() and role = 'teacher'
-    ) then
+    if auth.uid() is not null and not public.is_teacher() then
       new.role := old.role;
     end if;
   end if;
   return new;
 end;
-$$ language plpgsql security definer;
+$$;
 
 drop trigger if exists tr_protect_profile_role on public.profiles;
 create trigger tr_protect_profile_role
   before update on public.profiles
   for each row execute procedure public.protect_profile_role();
 
+-- 10. SINCRONIZACIÓN RETROACTIVA: VOLCAR TODOS LOS USUARIOS YA EXISTENTES EN auth.users A public.profiles
+-- (Rescata de inmediato a los alumnos de 1º DAM / 1º DAW / 2º SMR creados antes de instalar los triggers)
+insert into public.profiles (id, email, full_name, role, course, avatar_url)
+select
+  u.id,
+  lower(trim(u.email)) as email,
+  coalesce(
+    nullif(trim(u.raw_user_meta_data->>'full_name'), ''),
+    nullif(trim(u.raw_user_meta_data->>'name'), ''),
+    split_part(lower(trim(u.email)), '@', 1)
+  ) as full_name,
+  case
+    when lower(coalesce(u.raw_user_meta_data->>'role', '')) = 'teacher'
+      or lower(trim(u.email)) in (
+        'g.asensiosanagusti@edu.gva.es',
+        'v.mascarosalvarez@edu.gva.es',
+        'v.castellomartinez@edu.gva.es',
+        'profesor@comandquest.local'
+      )
+      then 'teacher'
+    else 'student'
+  end as role,
+  case
+    when upper(trim(coalesce(u.raw_user_meta_data->>'course', ''))) in ('1DAM', '1DAW', '2SMR')
+      then upper(trim(u.raw_user_meta_data->>'course'))
+    else '1DAM'
+  end as course,
+  case
+    when lower(coalesce(u.raw_user_meta_data->>'role', '')) = 'teacher'
+      or lower(trim(u.email)) in (
+        'g.asensiosanagusti@edu.gva.es',
+        'v.mascarosalvarez@edu.gva.es',
+        'v.castellomartinez@edu.gva.es',
+        'profesor@comandquest.local'
+      )
+      then '🛡️'
+    else '⚡'
+  end as avatar_url
+from auth.users u
+where u.email is not null
+on conflict (id) do update set
+  email = excluded.email,
+  full_name = coalesce(nullif(public.profiles.full_name, ''), excluded.full_name),
+  role = case
+    when public.profiles.role = 'teacher' or excluded.role = 'teacher' then 'teacher'
+    else public.profiles.role
+  end,
+  course = coalesce(nullif(public.profiles.course, ''), excluded.course);
+
+-- 11. COMPROBACIÓN FINAL: Muestra todos los perfiles ya visibles para la plataforma
+select email, full_name, role, course, xp, level
+from public.profiles
+order by role desc, course, full_name;

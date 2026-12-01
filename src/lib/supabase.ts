@@ -38,6 +38,7 @@ export function isTeacherAccount(email?: string, role?: string): boolean {
   return (
     norm === 'g.asensiosanagusti@edu.gva.es' ||
     norm === 'v.mascarosalvarez@edu.gva.es' ||
+    norm === 'v.castellomartinez@edu.gva.es' ||
     norm === 'profesor@comandquest.local' ||
     (norm.startsWith('profesor') && norm.endsWith('@iesbenigaslo.es'))
   );
@@ -453,21 +454,47 @@ export async function recordExerciseCompletion(
   return updatedUser;
 }
 
+export interface ClassroomSyncStatus {
+  source: 'supabase' | 'local_fallback';
+  supabaseCount: number;
+  error?: string;
+}
+
+let lastClassroomSyncStatus: ClassroomSyncStatus = {
+  source: 'local_fallback',
+  supabaseCount: 0,
+};
+
+export function getClassroomSyncStatus(): ClassroomSyncStatus {
+  return lastClassroomSyncStatus;
+}
+
 export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
   let list: StudentProgressRow[] = [];
+  let syncError: string | undefined;
 
   if (isSupabaseConfigured && supabase) {
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('profiles')
         .select('*')
         .order('xp', { ascending: false });
 
-      if (!error && data && data.length > 0) {
+      if (error) {
+        console.warn('Error consultando profiles ordenado por xp en Supabase:', error.message);
+        const retry = await supabase.from('profiles').select('*');
+        data = retry.data;
+        error = retry.error;
+      }
+
+      if (error) {
+        syncError = error.message;
+        console.warn('Error consultando public.profiles en Supabase:', error.message);
+      } else if (data && data.length > 0) {
         list = data.map((st) => ({
           studentId: st.id,
-          studentName: st.full_name || st.email.split('@')[0],
-          studentEmail: st.email,
+          studentName: st.full_name || (st.email ? st.email.split('@')[0] : 'Usuario'),
+          studentEmail: st.email || '',
           role: (st.role as UserRole) || (isTeacherAccount(st.email) ? 'teacher' : 'student'),
           course: (st.course as CourseGroup) || '1DAM',
           level: st.level || 1,
@@ -478,16 +505,30 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
           lastActive: 'Hoy',
           recentAttempts: [],
         }));
+      } else {
+        syncError =
+          'La tabla public.profiles en Supabase devolvió 0 registros (revisa las políticas RLS o sincroniza auth.users con public.profiles).';
+        console.warn(syncError);
       }
-    } catch {
-      // fallback
+    } catch (e: unknown) {
+      syncError = e instanceof Error ? e.message : 'Error de red al consultar Supabase';
+      console.warn('Excepción consultando public.profiles en Supabase:', syncError);
     }
   }
 
-  // Si no hay datos en Supabase, usar el almacenamiento local
+  // Si no hay datos en Supabase, usar el almacenamiento local y registrar estado
   if (list.length === 0) {
+    lastClassroomSyncStatus = {
+      source: 'local_fallback',
+      supabaseCount: 0,
+      error: syncError,
+    };
     list = getStoredStudents();
   } else {
+    lastClassroomSyncStatus = {
+      source: 'supabase',
+      supabaseCount: list.length,
+    };
     // Si hay datos en Supabase, combinar con las contraseñas asignadas en local para acceso rápido
     const stored = getStoredStudents();
     list = list.map((st) => {
@@ -516,7 +557,7 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
 }
 
 // =========================================================================
-// GESTIÓN DE USUARIOS DIRECTA: ALUMNOS (1º DAM & 2º SMR) Y DOCENTES
+// GESTIÓN DE USUARIOS DIRECTA: ALUMNOS (1º DAM, 1º DAW & 2º SMR) Y DOCENTES
 // =========================================================================
 
 export async function createStudentAccount(
@@ -526,10 +567,11 @@ export async function createStudentAccount(
   role: UserRole = 'student',
   course: CourseGroup = '1DAM'
 ): Promise<{ success: boolean; message: string; student?: StudentProgressRow }> {
+  const normalizedEmail = email.toLowerCase().trim();
   const newStudentRow: StudentProgressRow = {
     studentId: (role === 'teacher' ? 'teach-' : 'std-') + Date.now().toString(36),
     studentName: name,
-    studentEmail: email,
+    studentEmail: normalizedEmail,
     role,
     course,
     initialPassword: tempPassword,
@@ -542,10 +584,6 @@ export async function createStudentAccount(
     recentAttempts: [],
   };
 
-  const list = getStoredStudents();
-  list.unshift(newStudentRow);
-  saveStoredStudents(list);
-
   if (isSupabaseConfigured && (registrationClient || supabase)) {
     const client = registrationClient || supabase!;
     const redirectUrl =
@@ -557,7 +595,7 @@ export async function createStudentAccount(
       // 1. Intentar registrar vía RPC 'admin_create_student' con la sesión autenticada del profesor
       const rpcClient = supabase || client;
       const { data, error } = await rpcClient.rpc('admin_create_student', {
-        student_email: email,
+        student_email: normalizedEmail,
         student_password: tempPassword,
         student_name: name,
         user_role: role,
@@ -569,7 +607,7 @@ export async function createStudentAccount(
       if (rpcFailed) {
         // 2. Fallback: Registrar mediante signUp sin sobreescribir la sesión del profesor activo
         const { data: signUpData, error: signUpErr } = await client.auth.signUp({
-          email,
+          email: normalizedEmail,
           password: tempPassword,
           options: {
             data: { full_name: name, role, course },
@@ -581,7 +619,7 @@ export async function createStudentAccount(
           if (signUpErr.message.toLowerCase().includes('already registered')) {
             return {
               success: false,
-              message: `El correo "${email}" ya se encuentra registrado en Supabase.`,
+              message: `El correo "${normalizedEmail}" ya se encuentra registrado en Supabase.`,
             };
           }
           return { success: false, message: signUpErr.message };
@@ -589,6 +627,26 @@ export async function createStudentAccount(
 
         if (signUpData?.user?.id) {
           newStudentRow.studentId = signUpData.user.id;
+          // Garantizar el perfil en public.profiles aunque el trigger no esté instalado
+          try {
+            const writer = supabase || client;
+            const payload: Record<string, unknown> = {
+              id: signUpData.user.id,
+              email: normalizedEmail,
+              full_name: name,
+              role,
+              avatar_url: role === 'teacher' ? '🛡️' : '⚡',
+            };
+            const { error: upsertErr } = await writer.from('profiles').upsert({
+              ...payload,
+              course,
+            });
+            if (upsertErr && upsertErr.message?.includes('course')) {
+              await writer.from('profiles').upsert(payload);
+            }
+          } catch (profileErr) {
+            console.warn('No se pudo crear el perfil en public.profiles tras signUp:', profileErr);
+          }
         }
       } else if (data && data.user_id) {
         newStudentRow.studentId = data.user_id;
@@ -598,6 +656,13 @@ export async function createStudentAccount(
       return { success: false, message: msg };
     }
   }
+
+  // Guardar en caché local (sin duplicados) solo tras confirmar el alta
+  const list = getStoredStudents().filter(
+    (s) => s.studentEmail.toLowerCase().trim() !== normalizedEmail
+  );
+  list.unshift(newStudentRow);
+  saveStoredStudents(list);
 
   const roleText =
     role === 'teacher'
