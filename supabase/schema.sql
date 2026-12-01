@@ -192,10 +192,34 @@ create trigger on_auth_user_created_confirm
   before insert on auth.users
   for each row execute procedure public.auto_confirm_user();
 
--- Confirmar de inmediato los usuarios que estuvieran pendientes de confirmar correo:
+-- Confirmar de inmediato los usuarios que estuvieran pendientes de confirmar correo
+-- y sanear campos de token NULL (evita error 500 "Database error querying schema" en GoTrue):
 update auth.users
 set email_confirmed_at = now()
 where email_confirmed_at is null;
+
+do $$
+declare
+  col text;
+begin
+  foreach col in array array[
+    'confirmation_token',
+    'recovery_token',
+    'email_change_token_new',
+    'email_change',
+    'email_change_token_current',
+    'phone_change',
+    'phone_change_token',
+    'reauthentication_token'
+  ] loop
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'auth' and table_name = 'users' and column_name = col
+    ) then
+      execute format('update auth.users set %I = '''' where %I is null', col, col);
+    end if;
+  end loop;
+end $$;
 
 -- 7. FUNCIÓN RPC PARA QUE EL PROFESOR CREE ALUMNOS O DOCENTES DIRECTAMENTE DESDE LA WEB
 create or replace function public.admin_create_student(
@@ -214,6 +238,7 @@ declare
   norm_email text;
   safe_role text;
   safe_course text;
+  col text;
 begin
   -- Verificar autorización del docente autenticado
   if auth.uid() is null or not public.is_teacher() then
@@ -232,7 +257,7 @@ begin
     return json_build_object('success', false, 'error', 'El correo ya está registrado en Supabase');
   end if;
 
-  -- Generar nuevo usuario en auth.users
+  -- Generar nuevo usuario en auth.users con tokens inicializados a '' (obligatorio para GoTrue)
   new_user_id := gen_random_uuid();
 
   insert into auth.users (
@@ -243,6 +268,10 @@ begin
     email,
     encrypted_password,
     email_confirmed_at,
+    confirmation_token,
+    recovery_token,
+    email_change_token_new,
+    email_change,
     raw_app_meta_data,
     raw_user_meta_data,
     created_at,
@@ -255,11 +284,30 @@ begin
     norm_email,
     crypt(student_password, gen_salt('bf')),
     now(),
+    '',
+    '',
+    '',
+    '',
     '{"provider":"email","providers":["email"]}'::jsonb,
     jsonb_build_object('full_name', student_name, 'role', safe_role, 'course', safe_course),
     now(),
     now()
   );
+
+  -- Inicializar a '' cualquier otra columna string de token de GoTrue que exista en esta versión
+  foreach col in array array[
+    'email_change_token_current',
+    'phone_change',
+    'phone_change_token',
+    'reauthentication_token'
+  ] loop
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'auth' and table_name = 'users' and column_name = col
+    ) then
+      execute format('update auth.users set %I = '''' where id = $1 and %I is null', col, col) using new_user_id;
+    end if;
+  end loop;
 
   -- Insertar en identities para compatibilidad total con GoTrue/Supabase Auth
   insert into auth.identities (
@@ -274,9 +322,9 @@ begin
   ) values (
     gen_random_uuid(),
     new_user_id,
-    jsonb_build_object('sub', new_user_id, 'email', norm_email),
+    jsonb_build_object('sub', new_user_id::text, 'email', norm_email, 'email_verified', true, 'phone_verified', false),
     'email',
-    norm_email,
+    new_user_id::text,
     now(),
     now(),
     now()

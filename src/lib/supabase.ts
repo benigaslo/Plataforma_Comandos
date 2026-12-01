@@ -210,6 +210,10 @@ export async function loginWithCredentials(
               'El correo requiere confirmación en Supabase. En tu proyecto de Supabase ve a Authentication -> Providers -> Email y desactiva "Confirm email" para permitir altas y accesos directos sin correo.',
           };
         }
+        return {
+          success: false,
+          message: `Error de autenticación en Supabase: ${error.message}`,
+        };
       }
     } catch (e) {
       console.warn('Supabase login fallback:', e);
