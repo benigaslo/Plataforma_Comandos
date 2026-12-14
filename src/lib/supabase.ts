@@ -76,11 +76,28 @@ const DEMO_TEACHER: UserProfile = {
 const INITIAL_MOCK_STUDENTS: StudentProgressRow[] = [];
 
 export function getStoredStudents(): StudentProgressRow[] {
+  const currentTotal = getAllExercises().length;
+  const normalizeRows = (rows: StudentProgressRow[]): StudentProgressRow[] =>
+    rows.map((st) => {
+      const idsFromAttempts = Array.from(
+        new Set((st.recentAttempts || []).filter((a) => a.success).map((a) => a.exerciseId))
+      );
+      const completedExerciseIds = Array.isArray(st.completedExerciseIds)
+        ? Array.from(new Set(st.completedExerciseIds))
+        : idsFromAttempts;
+      return {
+        ...st,
+        completedExerciseIds,
+        completedCount: Math.max(st.completedCount || 0, completedExerciseIds.length),
+        totalExercises: currentTotal,
+      };
+    });
+
   // 1. Almacén limpio v2
   const savedV2 = localStorage.getItem('comandquest_classroom_students_v2');
   if (savedV2) {
     try {
-      return JSON.parse(savedV2);
+      return normalizeRows(JSON.parse(savedV2));
     } catch {
       // fallback
     }
@@ -102,7 +119,9 @@ export function getStoredStudents(): StudentProgressRow[] {
         'alumno.dam@iesbenigaslo.es',
       ];
       // Conservar solo usuarios reales que haya creado manualmente el docente
-      const onlyReal = parsed.filter((s) => !mockSampleEmails.includes(s.studentEmail.toLowerCase()));
+      const onlyReal = normalizeRows(
+        parsed.filter((s) => !mockSampleEmails.includes(s.studentEmail.toLowerCase()))
+      );
       localStorage.setItem('comandquest_classroom_students_v2', JSON.stringify(onlyReal));
       localStorage.removeItem('comandquest_classroom_students');
       return onlyReal;
@@ -414,19 +433,23 @@ export async function recordExerciseCompletion(
 
   saveUserToStorage(updatedUser);
 
-  // Sync to mock classroom student entry if in demo mode
+  // Sync to classroom student entry in localStorage
+  const allCatalog = getAllExercises();
+  const matchedEx = allCatalog.find((e) => e.id === exerciseId);
   const currentStudents = getStoredStudents();
   const idx = currentStudents.findIndex((s) => s.studentId === user.id || s.studentEmail === user.email);
   if (idx !== -1) {
     currentStudents[idx].xp = newXp;
     currentStudents[idx].level = newLevel;
     currentStudents[idx].streak = newStreak;
+    currentStudents[idx].completedExerciseIds = updatedCompleted;
     currentStudents[idx].completedCount = updatedCompleted.length;
+    currentStudents[idx].totalExercises = allCatalog.length;
     currentStudents[idx].lastActive = 'Ahora mismo';
     currentStudents[idx].recentAttempts = currentStudents[idx].recentAttempts || [];
     currentStudents[idx].recentAttempts.unshift({
       exerciseId,
-      exerciseTitle: exerciseId,
+      exerciseTitle: matchedEx?.title || exerciseId,
       command,
       success: true,
       timestamp: new Date().toLocaleTimeString().slice(0, 5),
@@ -476,6 +499,9 @@ export function getClassroomSyncStatus(): ClassroomSyncStatus {
 export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
   let list: StudentProgressRow[] = [];
   let syncError: string | undefined;
+  const catalogExercises = getAllExercises();
+  const totalExercises = catalogExercises.length;
+  const exerciseTitleMap = new Map(catalogExercises.map((e) => [e.id, e.title]));
 
   if (isSupabaseConfigured && supabase) {
     try {
@@ -495,20 +521,68 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
         syncError = error.message;
         console.warn('Error consultando public.profiles en Supabase:', error.message);
       } else if (data && data.length > 0) {
-        list = data.map((st) => ({
-          studentId: st.id,
-          studentName: st.full_name || (st.email ? st.email.split('@')[0] : 'Usuario'),
-          studentEmail: st.email || '',
-          role: (st.role as UserRole) || (isTeacherAccount(st.email) ? 'teacher' : 'student'),
-          course: (st.course as CourseGroup) || '1DAM',
-          level: st.level || 1,
-          xp: st.xp || 0,
-          streak: st.streak || 0,
-          completedCount: (st.completed_exercises || []).length,
-          totalExercises: getAllExercises().length,
-          lastActive: 'Hoy',
-          recentAttempts: [],
-        }));
+        // Cargar los intentos recientes reales de la tabla submissions para la hoja de actividad
+        const attemptsByUser = new Map<string, StudentProgressRow['recentAttempts']>();
+        try {
+          const { data: subs } = await supabase
+            .from('submissions')
+            .select('user_id, exercise_id, command_used, success, created_at')
+            .order('created_at', { ascending: false })
+            .limit(500);
+
+          if (subs && Array.isArray(subs)) {
+            for (const sub of subs) {
+              const arr = attemptsByUser.get(sub.user_id) || [];
+              if (arr.length < 25) {
+                const dateObj = sub.created_at ? new Date(sub.created_at) : null;
+                const formattedTime =
+                  dateObj && !isNaN(dateObj.getTime())
+                    ? `${dateObj.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })} ${dateObj.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`
+                    : 'Reciente';
+                arr.push({
+                  exerciseId: sub.exercise_id,
+                  exerciseTitle: exerciseTitleMap.get(sub.exercise_id) || sub.exercise_id,
+                  command: sub.command_used,
+                  success: Boolean(sub.success),
+                  timestamp: formattedTime,
+                });
+                attemptsByUser.set(sub.user_id, arr);
+              }
+            }
+          }
+        } catch {
+          // Si el usuario no tiene permisos para leer submissions, continuamos sin bloquear
+        }
+
+        list = data.map((st) => {
+          const completedIds: string[] = Array.isArray(st.completed_exercises)
+            ? Array.from(new Set(st.completed_exercises))
+            : [];
+          const userAttempts = attemptsByUser.get(st.id) || [];
+          const updatedAt = st.updated_at ? new Date(st.updated_at) : null;
+          const lastActive =
+            userAttempts.length > 0
+              ? userAttempts[0].timestamp
+              : completedIds.length > 0 && updatedAt && !isNaN(updatedAt.getTime())
+              ? updatedAt.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit' })
+              : 'Sin actividad';
+
+          return {
+            studentId: st.id,
+            studentName: st.full_name || (st.email ? st.email.split('@')[0] : 'Usuario'),
+            studentEmail: st.email || '',
+            role: (st.role as UserRole) || (isTeacherAccount(st.email) ? 'teacher' : 'student'),
+            course: (st.course as CourseGroup) || '1DAM',
+            level: st.level || 1,
+            xp: st.xp || 0,
+            streak: st.streak || 0,
+            completedCount: completedIds.length,
+            totalExercises,
+            completedExerciseIds: completedIds,
+            lastActive,
+            recentAttempts: userAttempts,
+          };
+        });
       } else {
         syncError =
           'La tabla public.profiles en Supabase devolvió 0 registros (revisa las políticas RLS o sincroniza auth.users con public.profiles).';
@@ -520,7 +594,7 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
     }
   }
 
-  // Si no hay datos en Supabase, usar el almacenamiento local y registrar estado
+  // Si no hay datos en Supabase, usar el almacenamiento local (ya normalizado con el catálogo actual) y registrar estado
   if (list.length === 0) {
     lastClassroomSyncStatus = {
       source: 'local_fallback',
@@ -541,7 +615,12 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
       );
       return {
         ...st,
+        totalExercises,
         initialPassword: foundStored?.initialPassword || st.initialPassword,
+        recentAttempts:
+          st.recentAttempts.length > 0
+            ? st.recentAttempts
+            : foundStored?.recentAttempts || [],
       };
     });
   }
@@ -553,7 +632,10 @@ export async function fetchClassroomProgress(): Promise<StudentProgressRow[]> {
     const key = (st.studentEmail || '').toLowerCase().trim();
     if (key && !seen.has(key)) {
       seen.add(key);
-      uniqueStudents.push(st);
+      uniqueStudents.push({
+        ...st,
+        totalExercises,
+      });
     }
   }
 
@@ -584,7 +666,8 @@ export async function createStudentAccount(
     streak: role === 'teacher' ? 99 : 0,
     completedCount: 0,
     totalExercises: getAllExercises().length,
-    lastActive: 'Nunca',
+    completedExerciseIds: [],
+    lastActive: 'Sin actividad',
     recentAttempts: [],
   };
 

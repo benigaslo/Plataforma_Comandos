@@ -390,6 +390,146 @@ export const BASE_EXERCISES: Exercise[] = [
   },
 
   // =========================================================================
+  // WINDOWS - COMANDOS COMBINADOS (2 COMANDOS - TEMARIO UD3)
+  // =========================================================================
+  {
+    id: 'win-comb-01',
+    title: 'Crear carpeta y acceder a ella (mkdir && cd)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'fácil',
+    xpReward: 75,
+    startingDir: 'C:\\Users\\Alumno\\Desktop',
+    mission: 'En una sola línea, crea una carpeta llamada "Practicas" y entra inmediatamente dentro de ella.',
+    explanation: 'En CMD puedes encadenar dos órdenes con && (la segunda solo se ejecuta si la primera tiene éxito) o con &.',
+    hint: 'Escribe: mkdir Practicas && cd Practicas',
+    validCommandPatterns: [
+      /^(mkdir|md)\s+["']?practicas["']?\s*&&?\s*cd\s+(\.\\)?["']?practicas["']?\\?$/i,
+      /^new-item\s+-itemtype\s+directory\s+(-name\s+)?["']?practicas["']?\s*;\s*(set-location|cd)\s+(\.\\)?["']?practicas["']?\\?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Desktop> mkdir Practicas && cd Practicas\nC:\\Users\\Alumno\\Desktop\\Practicas>\n(Carpeta Practicas creada y seleccionada como directorio activo)',
+  },
+  {
+    id: 'win-comb-02',
+    title: 'Crear archivo vacío y aplicar atributos (type nul > && attrib)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 90,
+    startingDir: 'C:\\Users\\Alumno\\Proyecto',
+    mission: 'Crea un archivo vacío llamado "secreto.txt" usando redirección y, en la misma línea, aplícale los atributos de oculto (+h) y solo lectura (+r).',
+    explanation: 'type nul > archivo.txt crea un fichero de 0 bytes y attrib +h +r protege el archivo como oculto y de solo lectura.',
+    hint: 'Usa: type nul > secreto.txt && attrib +h +r secreto.txt',
+    validCommandPatterns: [
+      /^(type\s+nul|echo\.)\s*>\s*["']?secreto\.txt["']?\s*&&?\s*attrib\s+(\+h\s+\+r|\+r\s+\+h)\s+["']?secreto\.txt["']?$/i,
+      /^(type\s+nul|echo\.)\s*>\s*["']?secreto\.txt["']?\s*&&?\s*attrib\s+["']?secreto\.txt["']?\s+(\+h\s+\+r|\+r\s+\+h)$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Proyecto> type nul > secreto.txt && attrib +h +r secreto.txt\n(Archivo secreto.txt creado y marcado con atributos [R] Solo lectura y [H] Oculto)',
+  },
+  {
+    id: 'win-comb-03',
+    title: 'Buscar en subdirectorios y filtrar con tubería (dir /s | findstr)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 90,
+    startingDir: 'C:\\Users\\Alumno\\Documentos',
+    mission: 'Lista recursivamente todos los archivos de los subdirectorios (dir /s) y filtra la salida con una tubería (|) usando findstr para mostrar solo las líneas que contengan ".pdf".',
+    explanation: 'La tubería | conecta la salida de dir /s directamente a la entrada de findstr para filtrar patrones en CMD.',
+    hint: 'Escribe: dir /s | findstr ".pdf"',
+    validCommandPatterns: [
+      /^dir\s+(\/s(\s+\/b)?|\/b\s+\/s)\s*\|\s*(findstr|find)(\s+\/i)?\s+["']?\.?pdf["']?$/i,
+      /^(get-childitem|gci|dir)\s+-recurse\s*\|\s*(select-string|findstr)\s+["']?\.?pdf["']?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Documentos> dir /s | findstr ".pdf"\n14/12/2026  09:10           428.120 UD3_Gestion_Archivos.pdf\n14/12/2026  09:15           215.400 Practica_Comandos_CMD.pdf',
+  },
+  {
+    id: 'win-comb-04',
+    title: 'Visualizar archivo y ordenar su contenido (type | sort)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 85,
+    startingDir: 'C:\\Users\\Alumno\\Clase',
+    mission: 'Muestra el contenido del archivo "alumnos.txt" y envíalo mediante una tubería (|) al comando sort para ordenarlo alfabéticamente.',
+    explanation: 'type vuelca el contenido del fichero a la salida estándar y sort ordena las líneas recibidas por la tubería.',
+    hint: 'Escribe: type alumnos.txt | sort',
+    validCommandPatterns: [
+      /^type\s+["']?alumnos\.txt["']?\s*\|\s*sort(\s+\/r)?$/i,
+      /^(get-content|gc|cat)\s+["']?alumnos\.txt["']?\s*\|\s*(sort-object|sort)$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Clase> type alumnos.txt | sort\nAlba Martínez\nCarlos Gómez\nLaura Pérez\nMarc Ramos',
+  },
+  {
+    id: 'win-comb-05',
+    title: 'Copiar archivo a Backup y renombrar la copia (copy && ren)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 95,
+    startingDir: 'C:\\Users\\Alumno\\Proyecto',
+    mission: 'Copia el archivo "plantilla.txt" dentro de la carpeta "Backup" y, en la misma línea, renombra la copia "Backup\\plantilla.txt" a "entrega.txt".',
+    explanation: 'copy duplica el archivo al destino y ren cambia su nombre indicando solo el nuevo nombre en el segundo argumento.',
+    hint: 'Usa: copy plantilla.txt Backup && ren Backup\\plantilla.txt entrega.txt',
+    validCommandPatterns: [
+      /^copy\s+["']?plantilla\.txt["']?\s+["']?backup[\\/]?["']?\s*&&?\s*ren(ame)?\s+["']?backup[\\/]plantilla\.txt["']?\s+["']?entrega\.txt["']?$/i,
+      /^copy-item\s+["']?plantilla\.txt["']?\s+["']?backup[\\/]?["']?\s*;\s*rename-item\s+["']?backup[\\/]plantilla\.txt["']?\s+["']?entrega\.txt["']?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Proyecto> copy plantilla.txt Backup && ren Backup\\plantilla.txt entrega.txt\n        1 archivo(s) copiado(s).\n(Copia renombrada a Backup\\entrega.txt)',
+  },
+  {
+    id: 'win-comb-06',
+    title: 'Clonar estructura de carpetas y verificar árbol (xcopy && tree)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'avanzado',
+    xpReward: 110,
+    startingDir: 'C:\\Users\\Alumno\\Datos',
+    mission: 'Copia toda la estructura de directorios y archivos de "Origen" a "Destino" con xcopy (usando /e /i) y, en la misma orden, verifica el resultado mostrando el árbol de "Destino" con tree.',
+    explanation: 'xcopy con /e copia subdirectorios (incluso vacíos) y /i asume que el destino es un directorio; tree dibuja la jerarquía resultante.',
+    hint: 'Escribe: xcopy Origen Destino /e /i && tree Destino',
+    validCommandPatterns: [
+      /^xcopy\s+["']?origen["']?\s+["']?destino["']?\s+(\/[seihct](\s+\/[seihct])*)\s*&&?\s*tree(\s+\/f)?\s+["']?destino["']?\\?$/i,
+      /^xcopy\s+(\/[seihct](\s+\/[seihct])*)\s+["']?origen["']?\s+["']?destino["']?\s*&&?\s*tree(\s+\/f)?\s+["']?destino["']?\\?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Datos> xcopy Origen Destino /e /i && tree Destino\nOrigen\\Docs\\tema3.txt\nOrigen\\Scripts\\inicio.bat\n2 archivo(s) copiado(s)\nListado de rutas de carpetas\nC:\\USERS\\ALUMNO\\DATOS\\DESTINO\n├───Docs\n└───Scripts',
+  },
+  {
+    id: 'win-comb-07',
+    title: 'Desproteger archivo y eliminarlo (attrib && del)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'avanzado',
+    xpReward: 105,
+    startingDir: 'C:\\Users\\Alumno\\Temporal',
+    mission: 'Quita los atributos de solo lectura (-r) y oculto (-h) al archivo "bloqueado.txt" y elimínalo inmediatamente en una sola línea.',
+    explanation: 'del no puede borrar archivos marcados como solo lectura u ocultos sin retirar antes esos atributos mediante attrib -r -h.',
+    hint: 'Escribe: attrib -r -h bloqueado.txt && del bloqueado.txt',
+    validCommandPatterns: [
+      /^attrib\s+(-r\s+-h|-h\s+-r)\s+["']?bloqueado\.txt["']?\s*&&?\s*(del|erase)\s+["']?bloqueado\.txt["']?$/i,
+      /^attrib\s+["']?bloqueado\.txt["']?\s+(-r\s+-h|-h\s+-r)\s*&&?\s*(del|erase)\s+["']?bloqueado\.txt["']?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Temporal> attrib -r -h bloqueado.txt && del bloqueado.txt\n(Atributos R y H retirados. Archivo bloqueado.txt eliminado definitivamente)',
+  },
+  {
+    id: 'win-comb-08',
+    title: 'Mover lote de archivos .txt y listar destino (move && dir)',
+    os: 'windows',
+    module: 'Windows - Comandos Combinados (UD3)',
+    difficulty: 'fácil',
+    xpReward: 80,
+    startingDir: 'C:\\Users\\Alumno\\Descargas',
+    mission: 'Mueve todos los archivos con extensión .txt hacia la carpeta "Textos" y lista inmediatamente el contenido de "Textos" en la misma línea.',
+    explanation: 'El comodín *.txt selecciona todos los archivos de texto y al encadenar && dir Textos confirmas al instante el traslado.',
+    hint: 'Escribe: move *.txt Textos && dir Textos',
+    validCommandPatterns: [
+      /^move\s+\*\.txt\s+(\.\\)?["']?textos["']?\\?\s*&&?\s*dir\s+(\.\\)?["']?textos["']?\\?$/i,
+      /^move-item\s+\*\.txt\s+(\.\\)?["']?textos["']?\\?\s*;\s*(get-childitem|dir|ls)\s+(\.\\)?["']?textos["']?\\?$/i,
+    ],
+    simulatedOutput: 'C:\\Users\\Alumno\\Descargas> move *.txt Textos && dir Textos\n        3 archivo(s) movido(s).\n Directorio de C:\\Users\\Alumno\\Descargas\\Textos\n14/12/2026  09:20               512 apuntes.txt\n14/12/2026  09:20             1.024 comandos.txt\n14/12/2026  09:20               256 notas.txt',
+  },
+
+  // =========================================================================
   // LINUX (Bash) - TEMARIO COMPLETO UD3 & PRÁCTICAS IES BENIGASLO
   // =========================================================================
   {
@@ -914,6 +1054,141 @@ export const BASE_EXERCISES: Exercise[] = [
       /^tar\s+(-?c[vf]*|-?cfv)\s+copia\.tar\s+Documentos\/?$/i
     ],
     simulatedOutput: 'usuario@ies-benigaslo:~$ tar -cvf copia.tar Documentos\nDocumentos/\nDocumentos/informe.txt\nDocumentos/presupuesto.pdf\nDocumentos/notas.md\n(Paquete copia.tar creado correctamente)',
+  },
+
+  // =========================================================================
+  // LINUX - COMANDOS COMBINADOS (2 COMANDOS - TEMARIO UD3)
+  // =========================================================================
+  {
+    id: 'linux-comb-01',
+    title: 'Crear ruta anidada y entrar en ella (mkdir -p && cd)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'fácil',
+    xpReward: 75,
+    startingDir: '/home/usuario',
+    mission: 'En una sola línea, crea la estructura de directorios "Princip/Apuntes/Sistemas" y entra inmediatamente dentro de "Princip/Apuntes/Sistemas".',
+    explanation: 'mkdir -p crea los directorios intermedios si no existen y && ejecuta cd solo si la creación tuvo éxito.',
+    hint: 'Escribe: mkdir -p Princip/Apuntes/Sistemas && cd Princip/Apuntes/Sistemas',
+    validCommandPatterns: [
+      /^mkdir\s+-p\s+Princip\/Apuntes\/Sistemas\/?\s*(&&|;)\s*cd\s+(\.\/)?Princip\/Apuntes\/Sistemas\/?$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~$ mkdir -p Princip/Apuntes/Sistemas && cd Princip/Apuntes/Sistemas\nusuario@ies-benigaslo:~/Princip/Apuntes/Sistemas$\n(Estructura Princip/Apuntes/Sistemas creada y directorio activo actualizado)',
+  },
+  {
+    id: 'linux-comb-02',
+    title: 'Crear script vacío y asignar permisos de ejecución (touch && chmod)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'fácil',
+    xpReward: 80,
+    startingDir: '/home/usuario/scripts',
+    mission: 'Crea un archivo vacío llamado "backup.sh" con touch y, en la misma orden, otórgale permisos de ejecución (chmod 755, chmod +x o chmod u+x).',
+    explanation: 'Combinar touch y chmod con && es un patrón habitual al crear scripts ejecutables en sistemas Linux.',
+    hint: 'Usa: touch backup.sh && chmod 755 backup.sh (o chmod +x backup.sh)',
+    validCommandPatterns: [
+      /^touch\s+backup\.sh\s*(&&|;)\s*chmod\s+(755|750|700|\+x|u\+x|a\+x|ugo\+x)\s+(\.\/)?backup\.sh$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~/scripts$ touch backup.sh && chmod 755 backup.sh\n-rwxr-xr-x 1 usuario usuario 0 dic 14 09:30 backup.sh',
+  },
+  {
+    id: 'linux-comb-03',
+    title: 'Filtrar errores en un log y contar líneas (grep | wc -l)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 90,
+    startingDir: '/var/log',
+    mission: 'Busca sin distinguir mayúsculas (-i) la palabra "error" en "sistema.log" y cuenta cuántas líneas coinciden pasando la salida por tubería a wc -l.',
+    explanation: 'grep -i filtra coincidencias ignorando mayúsculas/minúsculas y | wc -l contabiliza el número exacto de líneas resultantes.',
+    hint: 'Escribe: grep -i error sistema.log | wc -l',
+    validCommandPatterns: [
+      /^grep\s+-i\s+["']?error["']?\s+sistema\.log\s*\|\s*wc\s+-l$/,
+      /^grep\s+["']?error["']?\s+-i\s+sistema\.log\s*\|\s*wc\s+-l$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:/var/log$ grep -i error sistema.log | wc -l\n14',
+  },
+  {
+    id: 'linux-comb-04',
+    title: 'Extraer usuarios de /etc/passwd y ordenarlos (cut | sort)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 95,
+    startingDir: '/home/usuario',
+    mission: 'Extrae el primer campo (nombre de usuario, separador ":") de /etc/passwd usando cut y ordena el listado alfabéticamente mediante una tubería hacia sort.',
+    explanation: 'cut -d: -f1 extrae la primera columna delimitada por dos puntos y | sort ordena alfabéticamente todas las cuentas.',
+    hint: 'Usa: cut -d: -f1 /etc/passwd | sort',
+    validCommandPatterns: [
+      /^cut\s+-d\s*["']?:["']?\s+-f\s*1\s+\/etc\/passwd\s*\|\s*sort(\s+-r)?$/,
+      /^cut\s+-f\s*1\s+-d\s*["']?:["']?\s+\/etc\/passwd\s*\|\s*sort(\s+-r)?$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~$ cut -d: -f1 /etc/passwd | sort\nalumno\nbin\ndaemon\nroot\nsys\nusuario',
+  },
+  {
+    id: 'linux-comb-05',
+    title: 'Listar con detalle y filtrar solo directorios (ls -l | grep ^d)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 95,
+    startingDir: '/home/usuario',
+    mission: 'Lista en formato largo el directorio actual (ls -l o ls -la) y utiliza grep con la expresión regular de inicio de línea "^d" para mostrar únicamente los directorios.',
+    explanation: 'En ls -l el primer carácter de cada línea indica el tipo de archivo (d = directorio). El ancla ^ de grep selecciona solo líneas que comienzan por d.',
+    hint: 'Escribe: ls -l | grep "^d"',
+    validCommandPatterns: [
+      /^ls\s+-(l|la|al|lh|lah|alh)\s*\|\s*grep\s+["']?\^d["']?$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~$ ls -l | grep "^d"\ndrwxr-xr-x 2 usuario usuario 4096 dic 14 09:00 Apuntes\ndrwxr-xr-x 2 usuario usuario 4096 dic 14 09:05 Documentos\ndrwxr-xr-x 3 usuario usuario 4096 dic 14 09:10 Princip',
+  },
+  {
+    id: 'linux-comb-06',
+    title: 'Localizar archivos .conf en /etc y contarlos (find | wc -l)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'avanzado',
+    xpReward: 105,
+    startingDir: '/home/usuario',
+    mission: 'Busca con find todos los archivos cuyo nombre termine en ".conf" dentro de /etc y envía el resultado por tubería a wc -l para saber cuántos hay.',
+    explanation: 'find localiza archivos de forma recursiva por nombre (-name "*.conf") y | wc -l cuenta cada ruta encontrada (puedes añadir 2>/dev/null para omitir errores de permisos).',
+    hint: 'Escribe: find /etc -name "*.conf" | wc -l',
+    validCommandPatterns: [
+      /^(sudo\s+)?find\s+\/etc\/?\s+(-type\s+f\s+)?-name\s+["']\*\.conf["'](\s+2>\s*\/dev\/null)?\s*\|\s*wc\s+-l$/,
+      /^(sudo\s+)?find\s+\/etc\/?\s+-name\s+["']\*\.conf["']\s+-type\s+f(\s+2>\s*\/dev\/null)?\s*\|\s*wc\s+-l$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~$ find /etc -name "*.conf" | wc -l\n87',
+  },
+  {
+    id: 'linux-comb-07',
+    title: 'Ordenar fichero y ver las 5 primeras líneas (sort | head)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'medio',
+    xpReward: 90,
+    startingDir: '/home/usuario/datos',
+    mission: 'Ordena alfabéticamente el archivo "frutas.txt" con sort y muestra únicamente las 5 primeras líneas del resultado encadenando una tubería hacia head.',
+    explanation: 'sort ordena las líneas de frutas.txt y | head -n 5 recorta la salida mostrando solo las cinco primeras entradas.',
+    hint: 'Escribe: sort frutas.txt | head -n 5',
+    validCommandPatterns: [
+      /^sort\s+(\.\/)?frutas\.txt\s*\|\s*head\s+(-n\s*5|-5)$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~/datos$ sort frutas.txt | head -n 5\nAguacate\nAlbaricoque\nCereza\nFresa\nKiwi',
+  },
+  {
+    id: 'linux-comb-08',
+    title: 'Crear punto de montaje y montar partición vfat (mkdir && mount)',
+    os: 'linux',
+    module: 'Linux - Comandos Combinados (UD3)',
+    difficulty: 'avanzado',
+    xpReward: 115,
+    startingDir: '/home/usuario',
+    mission: 'Crea el punto de montaje "/mnt/pendrive" con mkdir y, en la misma línea, monta la partición "/dev/sdb1" indicando el tipo de sistema de archivos "vfat" con mount -t.',
+    explanation: 'Antes de montar un dispositivo con mount -t tipo dispositivo punto_montaje debe existir la carpeta destino; encadenarlos con && garantiza ambos pasos.',
+    hint: 'Usa: sudo mkdir -p /mnt/pendrive && sudo mount -t vfat /dev/sdb1 /mnt/pendrive',
+    validCommandPatterns: [
+      /^(sudo\s+)?mkdir(\s+-p)?\s+\/mnt\/pendrive\/?\s*&&\s*(sudo\s+)?mount\s+-t\s+vfat\s+\/dev\/sdb1\s+\/mnt\/pendrive\/?$/,
+    ],
+    simulatedOutput: 'usuario@ies-benigaslo:~$ sudo mkdir -p /mnt/pendrive && sudo mount -t vfat /dev/sdb1 /mnt/pendrive\n(Punto de montaje /mnt/pendrive creado y dispositivo /dev/sdb1 montado correctamente como vfat)',
   }
 ];
 
@@ -966,7 +1241,13 @@ export function saveCustomExercise(exercise: Exercise): Exercise[] {
 
 export function deleteCustomExercise(id: string): Exercise[] {
   const current = getStoredCustomExercises().filter((e) => e.id !== id);
-  localStorage.setItem('comandquest_custom_exercises', JSON.stringify(current));
+  const toStore = current.map((e) => ({
+    ...e,
+    validCommandPatterns: e.validCommandPatterns.map((p) =>
+      p instanceof RegExp ? `/${p.source}/${p.flags}` : String(p)
+    ),
+  }));
+  localStorage.setItem('comandquest_custom_exercises', JSON.stringify(toStore));
   return current;
 }
 

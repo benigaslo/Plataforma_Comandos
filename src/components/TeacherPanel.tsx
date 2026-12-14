@@ -9,6 +9,7 @@ import {
   ClassroomSyncStatus,
 } from '../lib/supabase';
 import {
+  getAllExercises,
   getStoredCustomExercises,
   saveCustomExercise,
   deleteCustomExercise,
@@ -124,16 +125,52 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
     return true; // TODOS
   });
 
+  const allCatalogExercises = getAllExercises();
+  const totalCatalogExercises = allCatalogExercises.length;
+  const windowsExercises = allCatalogExercises.filter((e) => e.os === 'windows');
+  const linuxExercises = allCatalogExercises.filter((e) => e.os === 'linux');
+  const combinedExercises = allCatalogExercises.filter((e) => e.id.includes('-comb-'));
+  const windowsIdSet = new Set(windowsExercises.map((e) => e.id));
+  const linuxIdSet = new Set(linuxExercises.map((e) => e.id));
+  const combinedIdSet = new Set(combinedExercises.map((e) => e.id));
+
+  const getStudentBreakdown = (st: StudentProgressRow) => {
+    const ids = st.completedExerciseIds || [];
+    const winDone = ids.filter((id) => windowsIdSet.has(id)).length;
+    const linuxDone = ids.filter((id) => linuxIdSet.has(id)).length;
+    const combDone = ids.filter((id) => combinedIdSet.has(id)).length;
+    const completed = Math.max(st.completedCount, ids.length);
+    const percent =
+      totalCatalogExercises > 0
+        ? Math.min(100, Math.round((completed / totalCatalogExercises) * 100))
+        : 0;
+    return {
+      completed,
+      total: totalCatalogExercises,
+      percent,
+      winDone,
+      winTotal: windowsExercises.length,
+      linuxDone,
+      linuxTotal: linuxExercises.length,
+      combDone,
+      combTotal: combinedExercises.length,
+    };
+  };
+
   const studentOnlyList = students.filter((s) => s.role === 'student');
   const totalXP = studentOnlyList.reduce((acc, st) => acc + st.xp, 0);
   const avgXP = studentOnlyList.length ? Math.round(totalXP / studentOnlyList.length) : 0;
-  const avgCompletion = studentOnlyList.length
-    ? Math.round(
-        (studentOnlyList.reduce((acc, st) => acc + st.completedCount, 0) /
-          (studentOnlyList.length * (studentOnlyList[0]?.totalExercises || 26))) *
-          100
-      )
-    : 0;
+  const avgCompletion =
+    studentOnlyList.length && totalCatalogExercises > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (studentOnlyList.reduce((acc, st) => acc + st.completedCount, 0) /
+              (studentOnlyList.length * totalCatalogExercises)) *
+              100
+          )
+        )
+      : 0;
 
   const handleCreateStudent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -282,19 +319,22 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
 
   const exportCSV = () => {
     sounds.playKey();
-    const headers = 'ID,Nombre,Email,Rol,Curso,Contraseña_Inicial,Nivel,XP,Racha,Completados,Total,Porcentaje\n';
-    const rows = students
-      .map(
-        (st) =>
-          `"${st.studentId}","${st.studentName}","${st.studentEmail}","${st.role}","${st.course}","${st.initialPassword || 'N/A'}",${st.level},${st.xp},${st.streak},${st.completedCount},${st.totalExercises},"${Math.round((st.completedCount / st.totalExercises) * 100)}%"`
-      )
+    const listToExport = courseFilter === 'TODOS' ? students : filteredStudents;
+    const headers =
+      'ID,Nombre,Email,Rol,Curso,Contraseña_Inicial,Nivel,XP,Racha,Windows_Completados,Windows_Total,Linux_Completados,Linux_Total,Combinados_UD3_Completados,Combinados_UD3_Total,Total_Completados,Total_Catalogo,Porcentaje,Ultima_Actividad\n';
+    const rows = listToExport
+      .map((st) => {
+        const b = getStudentBreakdown(st);
+        return `"${st.studentId}","${st.studentName}","${st.studentEmail}","${st.role}","${st.course}","${st.initialPassword || 'N/A'}",${st.level},${st.xp},${st.streak},${b.winDone},${b.winTotal},${b.linuxDone},${b.linuxTotal},${b.combDone},${b.combTotal},${b.completed},${b.total},"${b.percent}%","${st.lastActive || 'Sin actividad'}"`;
+      })
       .join('\n');
 
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
+    const suffix = courseFilter === 'TODOS' ? 'todos' : courseFilter.toLowerCase();
+    const blob = new Blob(['\uFEFF' + headers + rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `usuarios_comandquest_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `hoja_actividad_${suffix}_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -547,10 +587,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                   </div>
                   <div>
                     <div className={`text-xs uppercase font-mono ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                      Avance Promedio
+                      Avance Promedio ({totalCatalogExercises} retos)
                     </div>
                     <div className={`text-2xl font-black font-mono ${isLight ? 'text-emerald-700' : isMatrix ? 'text-[#00ff66]' : 'text-emerald-400'}`}>
                       {avgCompletion}%
+                    </div>
+                    <div className={`text-[10px] font-mono ${isLight ? 'text-slate-500' : 'text-gray-500'}`}>
+                      {windowsExercises.length} Win · {linuxExercises.length} Linux · {combinedExercises.length} Comb.
                     </div>
                   </div>
                 </div>
@@ -702,7 +745,8 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                       </tr>
                     ) : (
                       filteredStudents.map((st) => {
-                        const percent = Math.round((st.completedCount / st.totalExercises) * 100);
+                        const b = getStudentBreakdown(st);
+                        const percent = b.percent;
 
                         return (
                           <tr
@@ -768,9 +812,9 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                             </td>
 
                             <td className="px-4 py-3">
-                              <div className="w-32 space-y-1">
+                              <div className="w-40 space-y-1">
                                 <div className={`flex justify-between text-[10px] font-mono ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>
-                                  <span>{st.completedCount}/{st.totalExercises}</span>
+                                  <span>{b.completed}/{b.total}</span>
                                   <span>{percent}%</span>
                                 </div>
                                 <div className={`h-1.5 rounded-full overflow-hidden ${isLight ? 'bg-slate-200' : 'bg-gray-800'}`}>
@@ -778,6 +822,13 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                                     className={`h-full rounded-full ${isLight ? 'bg-emerald-500' : isMatrix ? 'bg-[#00ff66]' : 'bg-emerald-500'}`}
                                     style={{ width: `${percent}%` }}
                                   />
+                                </div>
+                                <div className={`text-[9px] font-mono flex items-center justify-between ${isLight ? 'text-slate-500' : 'text-gray-500'}`}>
+                                  <span>W:{b.winDone}/{b.winTotal}</span>
+                                  <span>L:{b.linuxDone}/{b.linuxTotal}</span>
+                                  <span className={isLight ? 'text-indigo-700 font-bold' : isMatrix ? 'text-[#00ff66]' : 'text-cyan-400'}>
+                                    C:{b.combDone}/{b.combTotal}
+                                  </span>
                                 </div>
                               </div>
                             </td>
@@ -1583,50 +1634,118 @@ export const TeacherPanel: React.FC<TeacherPanelProps> = ({
                 </button>
               </div>
 
-              <div className="space-y-2 flex-1 overflow-y-auto pr-1">
-                <div className={`text-xs font-bold uppercase ${isLight ? 'text-slate-600' : 'text-gray-400'}`}>
-                  Últimos comandos intentados:
-                </div>
-                {selectedStudent.recentAttempts.length === 0 ? (
-                  <div className="text-xs text-gray-500 italic p-4 text-center">
-                    No hay intentos registrados recientemente para este usuario.
-                  </div>
-                ) : (
-                  selectedStudent.recentAttempts.map((att, i) => (
-                    <div
-                      key={i}
-                      className={`p-3 rounded-xl border flex items-center justify-between text-xs font-mono ${
-                        isLight
-                          ? 'bg-slate-50 border-slate-200 text-slate-800'
-                          : 'bg-gray-950 border-gray-800'
-                      }`}
-                    >
-                      <div className="space-y-0.5">
-                        <div className={`font-sans font-semibold ${isLight ? 'text-slate-900' : 'text-gray-300'}`}>
-                          {att.exerciseTitle}
-                        </div>
-                        <div className={isLight ? 'text-emerald-700 font-bold' : 'text-emerald-400'}>
-                          <code>$ {att.command}</code>
+              {(() => {
+                const sb = getStudentBreakdown(selectedStudent);
+                const completedSet = new Set(selectedStudent.completedExerciseIds || []);
+                return (
+                  <div className="space-y-4 flex-1 overflow-y-auto pr-1">
+                    {/* Resumen Reajustado de la Hoja de Actividad */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono">
+                      <div className={`p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-gray-950 border-gray-800'}`}>
+                        <div className={`text-[10px] uppercase ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>Global</div>
+                        <div className={`text-sm font-black ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>
+                          {sb.completed}/{sb.total} ({sb.percent}%)
                         </div>
                       </div>
-                      <div className="text-right space-y-1">
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-full font-sans font-bold ${
-                            att.success
-                              ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
-                              : 'bg-rose-950 text-rose-400 border border-rose-800'
-                          }`}
-                        >
-                          {att.success ? 'Acierto' : 'Fallo'}
-                        </span>
-                        <div className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
-                          {att.timestamp}
+                      <div className={`p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-gray-950 border-gray-800'}`}>
+                        <div className={`text-[10px] uppercase ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>Windows</div>
+                        <div className={`text-sm font-black ${isLight ? 'text-blue-700' : 'text-blue-400'}`}>
+                          {sb.winDone}/{sb.winTotal}
+                        </div>
+                      </div>
+                      <div className={`p-2.5 rounded-xl border ${isLight ? 'bg-slate-50 border-slate-200' : 'bg-gray-950 border-gray-800'}`}>
+                        <div className={`text-[10px] uppercase ${isLight ? 'text-slate-500' : 'text-gray-400'}`}>Linux</div>
+                        <div className={`text-sm font-black ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
+                          {sb.linuxDone}/{sb.linuxTotal}
+                        </div>
+                      </div>
+                      <div className={`p-2.5 rounded-xl border ${isLight ? 'bg-indigo-50 border-indigo-200' : 'bg-indigo-950/30 border-indigo-800/60'}`}>
+                        <div className={`text-[10px] uppercase ${isLight ? 'text-indigo-700' : 'text-cyan-300'}`}>Comb. UD3</div>
+                        <div className={`text-sm font-black ${isLight ? 'text-indigo-800' : 'text-cyan-400'}`}>
+                          {sb.combDone}/{sb.combTotal}
                         </div>
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
+
+                    {/* Checklist de Retos Combinados (UD3) */}
+                    <div className="space-y-1.5">
+                      <div className={`text-xs font-bold uppercase ${isLight ? 'text-slate-600' : 'text-gray-400'}`}>
+                        Seguimiento Retos Combinados (UD3):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        {combinedExercises.map((ex) => {
+                          const done = completedSet.has(ex.id);
+                          return (
+                            <div
+                              key={ex.id}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
+                                done
+                                  ? isLight
+                                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                                    : 'bg-emerald-950/40 border-emerald-800 text-emerald-300'
+                                  : isLight
+                                  ? 'bg-slate-50 border-slate-200 text-slate-500'
+                                  : 'bg-gray-950/60 border-gray-800 text-gray-500'
+                              }`}
+                            >
+                              <span className="truncate" title={ex.title}>
+                                {ex.os === 'windows' ? '🪟' : '🐧'} {ex.title}
+                              </span>
+                              <span className="font-mono font-bold shrink-0">{done ? '✔' : '—'}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Últimos comandos intentados */}
+                    <div className="space-y-2">
+                      <div className={`text-xs font-bold uppercase ${isLight ? 'text-slate-600' : 'text-gray-400'}`}>
+                        Últimos comandos intentados:
+                      </div>
+                      {selectedStudent.recentAttempts.length === 0 ? (
+                        <div className="text-xs text-gray-500 italic p-3 text-center">
+                          No hay intentos registrados recientemente para este usuario.
+                        </div>
+                      ) : (
+                        selectedStudent.recentAttempts.map((att, i) => (
+                          <div
+                            key={i}
+                            className={`p-3 rounded-xl border flex items-center justify-between text-xs font-mono ${
+                              isLight
+                                ? 'bg-slate-50 border-slate-200 text-slate-800'
+                                : 'bg-gray-950 border-gray-800'
+                            }`}
+                          >
+                            <div className="space-y-0.5">
+                              <div className={`font-sans font-semibold ${isLight ? 'text-slate-900' : 'text-gray-300'}`}>
+                                {att.exerciseTitle}
+                              </div>
+                              <div className={isLight ? 'text-emerald-700 font-bold' : 'text-emerald-400'}>
+                                <code>$ {att.command}</code>
+                              </div>
+                            </div>
+                            <div className="text-right space-y-1">
+                              <span
+                                className={`text-[10px] px-2 py-0.5 rounded-full font-sans font-bold ${
+                                  att.success
+                                    ? 'bg-emerald-950 text-emerald-400 border border-emerald-800'
+                                    : 'bg-rose-950 text-rose-400 border border-rose-800'
+                                }`}
+                              >
+                                {att.success ? 'Acierto' : 'Fallo'}
+                              </span>
+                              <div className={`text-[10px] ${isLight ? 'text-slate-400' : 'text-gray-500'}`}>
+                                {att.timestamp}
+                              </div>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Botón de eliminación definitiva en base de datos desde la ficha */}
               {selectedStudent.studentEmail.toLowerCase() !== 'g.asensiosanagusti@edu.gva.es' && (

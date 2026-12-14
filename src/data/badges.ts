@@ -84,7 +84,24 @@ export const BADGES: Badge[] = [
     category: 'linux',
     xpBonus: 200,
     condition: (user) =>
-      user.completed_exercises.filter((id) => id.includes('grep') || id.includes('wc') || id.includes('pipe') || id.includes('cut') || id.includes('sort')).length >= 2,
+      user.completed_exercises.filter((id) =>
+        id.includes('grep') ||
+        id.includes('wc') ||
+        id.includes('pipe') ||
+        id.includes('cut') ||
+        id.includes('sort') ||
+        ['linux-comb-03', 'linux-comb-04', 'linux-comb-05', 'linux-comb-06', 'linux-comb-07'].includes(id)
+      ).length >= 2,
+  },
+  {
+    id: 'combo_master',
+    title: 'Arquitecto de Pipelines',
+    description: 'Resuelve al menos 4 retos combinados de dos comandos (Linux o Windows).',
+    icon: '🔗',
+    category: 'general',
+    xpBonus: 250,
+    condition: (user) =>
+      user.completed_exercises.filter((id) => id.includes('-comb-')).length >= 4,
   },
   {
     id: 'streak_5',

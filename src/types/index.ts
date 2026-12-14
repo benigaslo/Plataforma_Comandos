@@ -76,6 +76,7 @@ export interface StudentProgressRow {
   streak: number;
   completedCount: number;
   totalExercises: number;
+  completedExerciseIds?: string[];
   lastActive: string;
   recentAttempts: {
     exerciseId: string;
