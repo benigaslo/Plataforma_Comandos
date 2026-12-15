@@ -17,6 +17,7 @@ import { TerminalComponent } from './components/Terminal';
 import { BadgesModal } from './components/BadgesModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { TeacherPanel } from './components/TeacherPanel';
+import { TeacherLabModal } from './components/TeacherLabModal';
 import { AuthModal } from './components/AuthModal';
 import { LevelUpModal } from './components/LevelUpModal';
 import { MatrixRain } from './components/MatrixRain';
@@ -40,6 +41,7 @@ export const App: React.FC = () => {
   const [isBadgesOpen, setIsBadgesOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
   const [isTeacherPanelOpen, setIsTeacherPanelOpen] = useState(false);
+  const [isTeacherLabOpen, setIsTeacherLabOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [levelUpData, setLevelUpData] = useState<{ newLevel: number; newXp: number } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(() => sounds.isEnabled());
@@ -204,6 +206,7 @@ export const App: React.FC = () => {
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         onOpenAuth={() => setIsAuthOpen(true)}
         onOpenTeacherPanel={() => setIsTeacherPanelOpen(true)}
+        onOpenTeacherLab={() => setIsTeacherLabOpen(true)}
         soundEnabled={soundEnabled}
         onToggleSound={handleToggleSound}
         theme={theme}
@@ -273,11 +276,20 @@ export const App: React.FC = () => {
         />
       )}
 
-      {isTeacherPanelOpen && (
+      {user.role === 'teacher' && isTeacherPanelOpen && (
         <TeacherPanel
           isOpen={isTeacherPanelOpen}
           onClose={() => setIsTeacherPanelOpen(false)}
           onExercisesUpdated={refreshExercises}
+          theme={theme}
+        />
+      )}
+
+      {user.role === 'teacher' && isTeacherLabOpen && (
+        <TeacherLabModal
+          isOpen={isTeacherLabOpen}
+          onClose={() => setIsTeacherLabOpen(false)}
+          initialOS={currentOS}
           theme={theme}
         />
       )}

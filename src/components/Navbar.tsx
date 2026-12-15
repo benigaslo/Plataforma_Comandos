@@ -15,6 +15,7 @@ import {
   Moon,
   Zap,
   LogIn,
+  FlaskConical,
 } from 'lucide-react';
 
 interface NavbarProps {
@@ -25,6 +26,7 @@ interface NavbarProps {
   onOpenLeaderboard: () => void;
   onOpenAuth: () => void;
   onOpenTeacherPanel: () => void;
+  onOpenTeacherLab: () => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
   theme: ThemeMode;
@@ -39,6 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenLeaderboard,
   onOpenAuth,
   onOpenTeacherPanel,
+  onOpenTeacherLab,
   soundEnabled,
   onToggleSound,
   theme,
@@ -408,19 +411,33 @@ export const Navbar: React.FC<NavbarProps> = ({
             <LogIn className="w-3.5 h-3.5 opacity-60 ml-0.5" />
           </button>
 
-          {/* Teacher Mode Button (Solo visible para usuarios con rol docente) */}
+          {/* Teacher Mode Buttons (Solo visible para usuarios con rol docente) */}
           {user.role === 'teacher' && (
-            <button
-              onClick={() => {
-                sounds.playKey();
-                onOpenTeacherPanel();
-              }}
-              className="flex items-center space-x-1.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white px-3.5 py-1.5 rounded-2xl text-xs font-black shadow-lg shadow-indigo-500/30 transition cursor-pointer"
-              title="Abrir Panel de Control Docente"
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>Docente</span>
-            </button>
+            <>
+              <button
+                onClick={() => {
+                  sounds.playKey();
+                  onOpenTeacherLab();
+                }}
+                className="flex items-center space-x-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white px-3.5 py-1.5 rounded-2xl text-xs font-black shadow-lg shadow-emerald-500/25 transition cursor-pointer"
+                title="Abrir Laboratorio Libre Docente (Terminal Linux / Windows)"
+              >
+                <FlaskConical className="w-4 h-4" />
+                <span>Lab Libre</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  sounds.playKey();
+                  onOpenTeacherPanel();
+                }}
+                className="flex items-center space-x-1.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white px-3.5 py-1.5 rounded-2xl text-xs font-black shadow-lg shadow-indigo-500/30 transition cursor-pointer"
+                title="Abrir Panel de Control Docente"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>Docente</span>
+              </button>
+            </>
           )}
         </div>
       </div>
