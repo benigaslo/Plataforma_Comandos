@@ -492,7 +492,7 @@ export const TeacherLabModal: React.FC<TeacherLabModalProps> = ({
               </div>
             </div>
 
-            {/* Output Area */}
+            {/* Output Area + Inline Active Prompt (flows directly below comments like a real terminal) */}
             <div className="flex-1 p-4 overflow-y-auto space-y-1.5 text-xs sm:text-sm leading-relaxed scrollbar-thin scrollbar-thumb-slate-700">
               {activeLogs.map((line) => {
                 if (line.type === 'input') {
@@ -532,46 +532,45 @@ export const TeacherLabModal: React.FC<TeacherLabModalProps> = ({
                   </pre>
                 );
               })}
+
+              {/* Inline Prompt Input Form */}
+              <form
+                onSubmit={handleSubmit}
+                className="flex items-center gap-2 pt-2"
+              >
+                <span
+                  className={`text-xs sm:text-sm font-black select-none shrink-0 ${
+                    labOS === 'linux' ? 'text-emerald-400' : 'text-cyan-400'
+                  }`}
+                >
+                  {activeShell.getPrompt()}
+                </span>
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputVal}
+                  onChange={(e) => setInputVal(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={
+                    labOS === 'linux'
+                      ? 'Escribe cualquier comando Linux UD3 (Tab autocompleta, ↑↓ historial)...'
+                      : 'Escribe cualquier comando Windows CMD UD3 (Tab autocompleta, ↑↓ historial)...'
+                  }
+                  className="flex-1 bg-transparent outline-none font-mono text-xs sm:text-sm font-bold text-white placeholder-gray-500 caret-emerald-400"
+                  autoFocus
+                />
+                <button
+                  type="submit"
+                  disabled={!inputVal.trim()}
+                  className="px-3 py-1 disabled:opacity-30 font-black rounded-lg text-xs flex items-center space-x-1 transition shadow-md bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black cursor-pointer shrink-0"
+                >
+                  <span>Ejecutar</span>
+                  <Send className="w-3 h-3" />
+                </button>
+              </form>
+
               <div ref={bottomRef} />
             </div>
-
-            {/* Input Form */}
-            <form
-              onSubmit={handleSubmit}
-              className={`flex items-center gap-2 p-3 border-t ${
-                isMatrix ? 'bg-[#010a04] border-[#00ff66]/30' : 'bg-black/40 border-white/10'
-              }`}
-            >
-              <span
-                className={`text-xs font-black select-none shrink-0 ${
-                  labOS === 'linux' ? 'text-emerald-400' : 'text-cyan-400'
-                }`}
-              >
-                {activeShell.getPrompt()}
-              </span>
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputVal}
-                onChange={(e) => setInputVal(e.target.value)}
-                onKeyDown={handleKeyDown}
-                placeholder={
-                  labOS === 'linux'
-                    ? 'Escribe cualquier comando Linux UD3 (Tab autocompleta, ↑↓ historial)...'
-                    : 'Escribe cualquier comando Windows CMD UD3 (Tab autocompleta, ↑↓ historial)...'
-                }
-                className="flex-1 bg-transparent outline-none font-mono text-xs sm:text-sm font-bold text-white placeholder-gray-500 caret-emerald-400"
-                autoFocus
-              />
-              <button
-                type="submit"
-                disabled={!inputVal.trim()}
-                className="px-3.5 py-1.5 disabled:opacity-30 font-black rounded-xl text-xs flex items-center space-x-1 transition shadow-md bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black cursor-pointer"
-              >
-                <span>Ejecutar</span>
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </form>
           </div>
 
           {/* Discreet Collapsible Live Tree Pane (Hidden by default) */}
